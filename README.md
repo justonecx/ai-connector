@@ -16,7 +16,7 @@ npx -y github:justonecx/ai-connector <connection code>
 
 It opens Cloudflare in your browser, where you sign in or create a free account and press **Allow**. Then it puts this Worker in your account and opens JustOneCX with the address filled in. Press **Connect**.
 
-It needs Node.js 22.19 or newer, and no GitHub account. [`setup.mjs`](setup.mjs) only calls Cloudflare's own tool, `wrangler`: it never sees a password, token or key, and sends nothing to JustOneCX. Run it again to update the same Worker.
+It needs Git and Node.js 22.19 or newer, but no GitHub account. [`setup.mjs`](setup.mjs) only calls Cloudflare's own tool, `wrangler`: it never sees a password, token or key, and sends nothing to JustOneCX. Run it again to update the same Worker.
 
 | Option | Meaning |
 |---|---|
