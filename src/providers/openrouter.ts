@@ -23,6 +23,45 @@ const key = (env: Env) => {
   return value.startsWith("sk-or-") ? value : null;
 };
 
+/** Many models refuse to answer without thinking first. OpenRouter says so at once, before any tokens are used. */
+const MUST_REASON = /reasoning is (mandatory|required)|reasoning.*cannot be disabled/i;
+/** Thinking counts as output, so the answer needs this much room on top. */
+const REASONING_TOKENS = 1500;
+
+async function send(env: Env, apiKey: string, request: ChatRequest, reasoning: object, maxTokens: number, signal: AbortSignal): Promise<ChatResult> {
+  const response = await fetch(URL, {
+    method: "POST",
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    signal,
+    body: JSON.stringify({
+      model: request.model,
+      messages: request.messages,
+      max_tokens: maxTokens,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      reasoning,
+      // "deny" unless the owner chose otherwise in their own Cloudflare settings.
+      provider: { data_collection: env.OPENROUTER_DATA_COLLECTION === "allow" ? "allow" : "deny" },
+    }),
+  });
+  const body = (await response.json().catch((error: unknown) => {
+    // Running out of time while reading the answer is a timeout, not an empty answer.
+    if (signal.aborted) throw error;
+    return null;
+  })) as {
+    error?: OpenRouterError;
+    choices?: Array<{ error?: OpenRouterError; message?: { content?: unknown } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  } | null;
+  // Errors during generation can arrive with status 200.
+  const failed = body?.error ?? body?.choices?.[0]?.error;
+  if (!response.ok || failed || !body) {
+    throw new Failure(response.ok ? Number(failed?.code) || 502 : response.status, failed ?? {}, response.headers.get("x-ratelimit-reset"));
+  }
+  const content = body.choices?.[0]?.message?.content;
+  return { content: typeof content === "string" ? content : "", tokensIn: body.usage?.prompt_tokens ?? 0, tokensOut: body.usage?.completion_tokens ?? 0 };
+}
+
 export const openrouter: Provider = {
   id: "openrouter",
   configured: (env: Env) => key(env) !== null,
@@ -30,33 +69,14 @@ export const openrouter: Provider = {
   async chat(env: Env, request: ChatRequest, timeoutMs: number): Promise<ChatResult> {
     const apiKey = key(env);
     if (!apiKey) throw new ProviderError("auth", "no_key");
-    const response = await fetch(URL, {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify({
-        model: request.model,
-        messages: request.messages,
-        max_tokens: request.maxTokens,
-        temperature: 0.2,
-        response_format: { type: "json_object" },
-        reasoning: { enabled: false },
-        // "deny" unless the owner chose otherwise in their own Cloudflare settings.
-        provider: { data_collection: env.OPENROUTER_DATA_COLLECTION === "allow" ? "allow" : "deny" },
-      }),
-    });
-    const body = (await response.json().catch(() => null)) as {
-      error?: OpenRouterError;
-      choices?: Array<{ error?: OpenRouterError; message?: { content?: unknown } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    } | null;
-    // Errors during generation can arrive with status 200.
-    const failed = body?.error ?? body?.choices?.[0]?.error;
-    if (!response.ok || failed || !body) {
-      throw new Failure(response.ok ? Number(failed?.code) || 502 : response.status, failed ?? {}, response.headers.get("x-ratelimit-reset"));
+    // One time limit for both tries.
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      return await send(env, apiKey, request, { enabled: false }, request.maxTokens, signal);
+    } catch (error) {
+      if (!(error instanceof Failure) || !MUST_REASON.test(String(error.error.message ?? ""))) throw error;
+      return await send(env, apiKey, request, { effort: "low" }, request.maxTokens + REASONING_TOKENS, signal);
     }
-    const content = body.choices?.[0]?.message?.content;
-    return { content: typeof content === "string" ? content : "", tokensIn: body.usage?.prompt_tokens ?? 0, tokensOut: body.usage?.completion_tokens ?? 0 };
   },
 
   mapError(error: unknown): ProviderError {
@@ -67,7 +87,7 @@ export const openrouter: Provider = {
     }
     const { status } = error;
     const message = String(error.error.message ?? "");
-    if (status === 401 || /expired|disabled|invalid.*(api )?key|no auth credentials|user not found/i.test(message)) return new ProviderError("auth");
+    if (status === 401 || /key.*(expired|disabled)|invalid.*(api )?key|no auth credentials|user not found/i.test(message)) return new ProviderError("auth");
     if (status === 402 || /insufficient credits|key limit exceeded|spending limit/i.test(message)) return new ProviderError("credits");
     if (status === 429) {
       // Daily free-model limit or a per-minute one: the message names it, and the reset time is far away for the daily one.
