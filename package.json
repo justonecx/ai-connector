@@ -1,0 +1,34 @@
+{
+  "name": "justonecx-ai-connector",
+  "version": "1.0.0",
+  "description": "A small Cloudflare Worker that lets JustOneCX use AI in your own account, without ever seeing your keys.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit"
+  },
+  "cloudflare": {
+    "bindings": {
+      "CONNECTION_CODE": {
+        "description": "Paste the **connection code** from JustOneCX (Chat, AI agent). It is not a password."
+      },
+      "OPENROUTER_API_KEY": {
+        "description": "Only for OpenRouter. Paste an OpenRouter key, best a **separate key with a small spending limit**. Using Cloudflare AI only? Leave the word `none`."
+      },
+      "AI": {
+        "description": "Workers AI in your own account. No key is needed."
+      },
+      "GUARD": {
+        "description": "A tiny store that refuses repeated requests and counts today's requests."
+      }
+    }
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260101.0",
+    "typescript": "^5.7.0",
+    "wrangler": "^4.0.0"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "justonecx-ai-connector",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  // Keeps the settings you add in the Cloudflare dashboard (backup provider, daily limit) when you deploy again.
+  "keep_vars": true,
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "GUARD", "class_name": "Guard" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Guard"] }]
+}
