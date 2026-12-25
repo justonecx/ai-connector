@@ -6,17 +6,30 @@ A small Cloudflare Worker that runs in **your own** Cloudflare account. When the
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/justonecx/ai-connector)
 
-## Before you start
+## Set it up with one command
 
-You need:
+In JustOneCX open **Chat, AI agent** and copy the command. It has your connection code in it (your workspace id, not a password):
 
-- a free [Cloudflare account](https://dash.cloudflare.com/sign-up);
-- a free GitHub or GitLab account (Cloudflare copies this code there and deploys from it);
-- only for OpenRouter: an [OpenRouter](https://openrouter.ai) key. Make a **separate key with a small spending limit** for this.
+```
+npx -y github:justonecx/ai-connector <connection code>
+```
 
-## Set it up
+It opens Cloudflare in your browser, where you sign in or create a free account and press **Allow**. Then it puts this Worker in your account and opens JustOneCX with the address filled in. Press **Connect**.
 
-1. In JustOneCX open **Chat, AI agent**, choose your provider and copy the **connection code**. It is your workspace id, not a password.
+It needs Node.js 22.19 or newer, and no GitHub account. [`setup.mjs`](setup.mjs) only calls Cloudflare's own tool, `wrangler`: it never sees a password, token or key, and sends nothing to JustOneCX. Run it again to update the same Worker.
+
+| Option | Meaning |
+|---|---|
+| `--openrouter` | Also asks for an [OpenRouter](https://openrouter.ai) key and passes it to Cloudflare. Make a **separate key with a small spending limit**. |
+| `--account <id>` | The Cloudflare account to use, when you have more than one. |
+| `--name <name>` | Another name for the Worker. |
+| `--no-open` | Does not open JustOneCX at the end. |
+
+## Set it up in the browser
+
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a free GitHub or GitLab account (Cloudflare copies this code there and deploys from it).
+
+1. In JustOneCX open **Chat, AI agent**, then the **In the browser** tab, and copy the **connection code**.
 2. Press **Deploy to Cloudflare** above. Sign in, connect GitHub or GitLab, paste the connection code. For OpenRouter paste your key; otherwise leave the word `none` in that field.
 3. **Leave "Protect with Cloudflare Access" off.** With it on, JustOneCX cannot reach the Worker.
 4. When the deploy finishes, copy the Worker's address (it ends in `.workers.dev`), paste it into JustOneCX and press **Connect**.
@@ -62,7 +75,7 @@ The only JustOneCX value in this repository is the public signing key in [`src/k
 
 ## Updating
 
-Your copy does not update itself. JustOneCX tells you when a newer version is needed; deploy again from the button, or copy the new files into your repository.
+Your copy does not update itself. JustOneCX tells you when a newer version is needed; run the setup command again with `--name` and your Worker's name. If you used the button, copy the new files into your repository.
 
 ## Removing it
 

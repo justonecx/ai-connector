@@ -5,6 +5,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "bin": "setup.mjs",
+  "files": ["setup.mjs", "src", "wrangler.jsonc", "tsconfig.json"],
+  "engines": { "node": ">=22.19.0" },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
