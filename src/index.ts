@@ -2,19 +2,18 @@ import { Guard } from "./guard";
 import { JUSTONECX_PUBLIC_KEYS } from "./keys";
 import { PROVIDERS } from "./providers";
 import { cloudflare, EMBEDDING_MODEL } from "./providers/cloudflare";
-import { ProviderError, type ChatRequest, type ChatTurn, type Env, type Provider } from "./providers/types";
+import { ProviderError, type Env, type Provider } from "./providers/types";
+import { chatRequest } from "./request";
 import { verifyRequest } from "./verify";
 
 export { Guard };
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 
-const MAX_BODY_BYTES = 256 * 1024;
-const MAX_OUTPUT_TOKENS = 600;
+// Room for the largest request with tools in a script that needs three bytes a letter.
+const MAX_BODY_BYTES = 768 * 1024;
 const MAX_EMBED_TEXTS = 20;
 const MAX_TEXT_CHARS = 8_000;
-const MAX_MESSAGES = 20;
-const MAX_CHAT_CHARS = 60_000;
 const DEFAULT_DAILY_LIMIT = 5_000;
 // JustOneCX waits 25 seconds, so a backup must fit inside that too.
 const ONLY_ATTEMPT_MS = 22_000;
@@ -115,25 +114,6 @@ function backupOf(env: Env): { provider: Provider; model: string } | null {
 
 const isFree = (model: string) => model.endsWith(":free");
 
-function chatRequest(input: unknown): (ChatRequest & { provider: string }) | null {
-  const value = input as { provider?: unknown; model?: unknown; messages?: unknown; maxTokens?: unknown } | null;
-  const messages = value?.messages;
-  if (typeof value?.provider !== "string" || typeof value.model !== "string" || !value.model || value.model.length > 150) return null;
-  if (!Array.isArray(messages) || messages.length === 0 || messages.length > MAX_MESSAGES) return null;
-  let size = 0;
-  const turns: ChatTurn[] = [];
-  for (const message of messages as Array<{ role?: unknown; content?: unknown }>) {
-    const role = message?.role;
-    const content = message?.content;
-    if ((role !== "system" && role !== "user" && role !== "assistant") || typeof content !== "string") return null;
-    size += content.length;
-    turns.push({ role, content });
-  }
-  if (size > MAX_CHAT_CHARS) return null;
-  const asked = Number(value.maxTokens);
-  return { provider: value.provider, model: value.model, messages: turns, maxTokens: asked > 0 ? Math.min(Math.floor(asked), MAX_OUTPUT_TOKENS) : MAX_OUTPUT_TOKENS };
-}
-
 /** The chosen provider, then the owner's backup if they set one, then an error so a person answers. */
 async function chat(env: Env, input: unknown): Promise<Response> {
   const request = chatRequest(input);
@@ -149,7 +129,8 @@ async function chat(env: Env, input: unknown): Promise<Response> {
 
   const attempt = async (provider: Provider, model: string, timeoutMs: number) => {
     try {
-      const result = await provider.chat(env, { model, messages: request.messages, maxTokens: request.maxTokens }, timeoutMs);
+      const { provider: _chosen, model: _asked, ...rest } = request;
+      const result = await provider.chat(env, { model, ...rest }, timeoutMs);
       return { ok: true as const, result };
     } catch (error) {
       return { ok: false as const, error: provider.mapError(error) };

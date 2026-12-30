@@ -18,6 +18,7 @@ const HELP = `Usage: npx -y github:justonecx/ai-connector <connection code> [opt
 The connection code is in JustOneCX under Chat, AI agent.
 
   --openrouter       also ask for an OpenRouter key (it goes straight to Cloudflare)
+  --custom           also ask for the address and key of another OpenAI-compatible provider
   --account <id>     the Cloudflare account to use, when you have more than one
   --name <name>      another name for the Worker
   --no-open          do not open JustOneCX in the browser at the end`;
@@ -31,6 +32,7 @@ function readArguments(argv) {
     const arg = argv[index];
     if (arg === "-h" || arg === "--help") options.help = true;
     else if (arg === "--openrouter") options.openrouter = true;
+    else if (arg === "--custom") options.custom = true;
     else if (arg === "--no-open") options.open = false;
     else if (arg === "--account" || arg === "--name") options[arg.slice(2)] = argv[(index += 1)] ?? "";
     else if (arg.startsWith("-") || options.code) throw new Stop(`Unknown option: ${arg}\n\n${HELP}`);
@@ -90,12 +92,12 @@ function deployedAddress(file) {
 }
 
 /** A new address needs a moment before it answers everywhere. */
-async function waitUntilReady(address, openrouter) {
+async function waitUntilReady(address, providers) {
   for (let attempt = 0; attempt < 45; attempt += 1) {
     try {
       const response = await fetch(`${address}/health`, { redirect: "error", signal: AbortSignal.timeout(5_000) });
       const health = await response.json();
-      if (health.ready && (!openrouter || health.providers?.openrouter?.configured)) return true;
+      if (health.ready && providers.every((id) => health.providers?.[id]?.configured)) return true;
     } catch {
       // Not there yet.
     }
@@ -116,7 +118,9 @@ async function main() {
   if (options.help) return console.log(HELP);
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 19)) throw new Stop(`This needs Node.js 22.19 or newer. You have ${process.versions.node}. Get it at https://nodejs.org`);
-  if (options.openrouter && !process.stdin.isTTY) throw new Stop("--openrouter asks for your key, so run it yourself in a terminal. Never give the key to an assistant.");
+  if ((options.openrouter || options.custom) && !process.stdin.isTTY) {
+    throw new Stop(`${options.openrouter ? "--openrouter" : "--custom"} asks for your key, so run it yourself in a terminal. Never give the key to an assistant.`);
+  }
 
   const folder = mkdtempSync(join(tmpdir(), "justonecx-ai-"));
   try {
@@ -149,11 +153,23 @@ async function main() {
       if (!saved.ok) throw new Stop("The OpenRouter key was not saved. Run this again.");
     }
 
+    if (options.custom) {
+      for (const [secret, ask] of [
+        ["CUSTOM_AI_BASE_URL", "Paste your provider's https address, up to and including /v1. It goes straight to Cloudflare."],
+        ["CUSTOM_AI_API_KEY", "Paste your provider's key. It goes straight to Cloudflare."],
+      ]) {
+        say(`     ${ask}`);
+        const saved = await wrangler(["secret", "put", secret, "--name", options.name], { cwd: folder, env });
+        if (!saved.ok) throw new Stop(`${secret} was not saved. Run this again.`);
+      }
+    }
+
     say("3/4  Waiting until it answers");
-    const ready = await waitUntilReady(address, options.openrouter);
+    const ready = await waitUntilReady(address, [...(options.openrouter ? ["openrouter"] : []), ...(options.custom ? ["custom"] : [])]);
+    if (!ready && options.custom) console.log("     Your provider is not set up yet: the address must start with https://.");
     if (!ready) console.log("     It does not answer yet. A new Cloudflare address can need a few minutes; the next step still works then.");
 
-    const query = new URLSearchParams({ tab: "ai-agent", connector: address, ...(options.openrouter ? { provider: "openrouter" } : {}) });
+    const query = new URLSearchParams({ tab: "ai-agent", connector: address, ...(options.custom ? { provider: "custom" } : options.openrouter ? { provider: "openrouter" } : {}) });
     const link = `${APP_URL}/workspaces/${options.code}/chat?${query}`;
     say(`4/4  Your connector: ${address}\n     Now press Connect in JustOneCX:\n     ${link}\n`);
     if (options.open) openInBrowser(link);

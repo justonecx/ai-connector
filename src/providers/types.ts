@@ -8,23 +8,48 @@ export interface Env {
   BACKUP_PROVIDER?: string;
   BACKUP_MODEL?: string;
   DAILY_REQUEST_LIMIT?: string;
+  /** Any OpenAI-compatible service, set by the owner. See the README. */
+  CUSTOM_AI_BASE_URL?: string;
+  CUSTOM_AI_API_KEY?: string;
+  CUSTOM_AI_TOKENS_PARAM?: string;
 }
 
+/** OpenAI's format, which is also what JustOneCX sends. */
 export interface ChatTurn {
-  role: "system" | "user" | "assistant";
+  role: "system" | "user" | "assistant" | "tool";
   content: string;
+  /** On an assistant turn that asked for tools. */
+  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+  /** On the tool turn that answers one of them. */
+  tool_call_id?: string;
+}
+
+/** A tool the model may ask for. The connector only describes it to the model; it never calls one. */
+export interface ChatTool {
+  type: "function";
+  function: { name: string; description?: string; parameters: Record<string, unknown> };
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  /** A JSON string, as the model wrote it. */
+  arguments: string;
 }
 
 export interface ChatRequest {
   model: string;
   messages: ChatTurn[];
   maxTokens: number;
+  tools?: ChatTool[];
 }
 
 export interface ChatResult {
   content: string;
   tokensIn: number;
   tokensOut: number;
+  /** Only when the request offered tools. */
+  toolCalls?: ToolCall[];
 }
 
 export type ErrorKind = "auth" | "allowance" | "credits" | "busy" | "retired" | "timeout" | "other";

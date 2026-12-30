@@ -1,3 +1,4 @@
+import { readToolCalls } from "./tools";
 import { ProviderError, type ChatRequest, type ChatResult, type Env, type ErrorKind, type Provider } from "./types";
 
 export const EMBEDDING_MODEL = "@cf/baai/bge-m3";
@@ -12,7 +13,8 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 
 interface ChatOutput {
   response?: unknown;
-  choices?: Array<{ message?: { content?: unknown } }>;
+  tool_calls?: unknown;
+  choices?: Array<{ message?: { content?: unknown; tool_calls?: unknown } }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
@@ -35,7 +37,9 @@ export const cloudflare: Provider = {
         messages: request.messages,
         max_tokens: request.maxTokens,
         temperature: 0.2,
-        response_format: { type: "json_object" },
+        // With JSON mode Gemma writes JSON instead of calling a tool (tried 2026-12-30), so a request with tools asks
+        // for JSON only in its instructions.
+        ...(request.tools ? { tools: request.tools } : { response_format: { type: "json_object" } }),
         // Reasoning costs the owner tokens and is never shown.
         chat_template_kwargs: { enable_thinking: false },
       }),
@@ -44,7 +48,12 @@ export const cloudflare: Provider = {
     const raw = output?.choices?.[0]?.message?.content ?? output?.response;
     // Some models answer JSON mode with an object instead of text.
     const content = typeof raw === "string" ? raw : raw && typeof raw === "object" ? JSON.stringify(raw) : "";
-    return { content, tokensIn: output?.usage?.prompt_tokens ?? 0, tokensOut: output?.usage?.completion_tokens ?? 0 };
+    return {
+      content,
+      tokensIn: output?.usage?.prompt_tokens ?? 0,
+      tokensOut: output?.usage?.completion_tokens ?? 0,
+      ...(request.tools ? { toolCalls: readToolCalls(output?.choices?.[0]?.message?.tool_calls ?? output?.tool_calls) } : {}),
+    };
   },
 
   /** Workers AI puts its internal code in the error text: developers.cloudflare.com/workers-ai/platform/errors/ */

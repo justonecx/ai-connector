@@ -1,6 +1,6 @@
 {
   "name": "justonecx-ai-connector",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A small Cloudflare Worker that lets JustOneCX use AI in your own account, without ever seeing your keys.",
   "private": true,
   "license": "MIT",
@@ -20,6 +20,12 @@
       },
       "OPENROUTER_API_KEY": {
         "description": "Only for OpenRouter. Paste an OpenRouter key, best a **separate key with a small spending limit**. Using Cloudflare AI only? Leave the word `none`."
+      },
+      "CUSTOM_AI_BASE_URL": {
+        "description": "Only for another provider with an OpenAI-compatible API: its https address, up to and including /v1. Otherwise leave the word `none`."
+      },
+      "CUSTOM_AI_API_KEY": {
+        "description": "Only for another provider: its key, best a separate one with a small spending limit. Otherwise leave the word `none`."
       },
       "AI": {
         "description": "Workers AI in your own account. No key is needed."

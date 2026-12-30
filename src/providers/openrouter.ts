@@ -1,3 +1,4 @@
+import { readToolCalls } from "./tools";
 import { ProviderError, type ChatRequest, type ChatResult, type Env, type Provider } from "./types";
 
 const URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -38,7 +39,8 @@ async function send(env: Env, apiKey: string, request: ChatRequest, reasoning: o
       messages: request.messages,
       max_tokens: maxTokens,
       temperature: 0.2,
-      response_format: { type: "json_object" },
+      // Many models do not call tools in JSON mode; the instructions still ask for JSON.
+      ...(request.tools ? { tools: request.tools } : { response_format: { type: "json_object" } }),
       reasoning,
       // "deny" unless the owner chose otherwise in their own Cloudflare settings.
       provider: { data_collection: env.OPENROUTER_DATA_COLLECTION === "allow" ? "allow" : "deny" },
@@ -50,7 +52,7 @@ async function send(env: Env, apiKey: string, request: ChatRequest, reasoning: o
     return null;
   })) as {
     error?: OpenRouterError;
-    choices?: Array<{ error?: OpenRouterError; message?: { content?: unknown } }>;
+    choices?: Array<{ error?: OpenRouterError; message?: { content?: unknown; tool_calls?: unknown } }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   } | null;
   // Errors during generation can arrive with status 200.
@@ -59,7 +61,12 @@ async function send(env: Env, apiKey: string, request: ChatRequest, reasoning: o
     throw new Failure(response.ok ? Number(failed?.code) || 502 : response.status, failed ?? {}, response.headers.get("x-ratelimit-reset"));
   }
   const content = body.choices?.[0]?.message?.content;
-  return { content: typeof content === "string" ? content : "", tokensIn: body.usage?.prompt_tokens ?? 0, tokensOut: body.usage?.completion_tokens ?? 0 };
+  return {
+    content: typeof content === "string" ? content : "",
+    tokensIn: body.usage?.prompt_tokens ?? 0,
+    tokensOut: body.usage?.completion_tokens ?? 0,
+    ...(request.tools ? { toolCalls: readToolCalls(body.choices?.[0]?.message?.tool_calls) } : {}),
+  };
 }
 
 export const openrouter: Provider = {
